@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getClients, addClient, updateClient, deleteClient, addBulkClients, getAllClients } = require('../controllers/clientController');
+const { getClients, addClient, updateClient, deleteClient, addBulkClients, getAllClients, cleanClients } = require('../controllers/clientController');
 const { protect } = require('../middlewares/authMiddleware');
 
 router.route('/')
@@ -8,6 +8,7 @@ router.route('/')
   .post(protect, addClient);
   
 router.post('/bulk', protect, addBulkClients);
+router.post('/clean', protect, cleanClients);
 
 router.get('/all', protect, getAllClients);
 

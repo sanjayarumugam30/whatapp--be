@@ -97,15 +97,40 @@ io.on('connection', (socket) => {
   });
 });
 
-// Initialize WhatsApp Client service for all users
+// Initialize WhatsApp Client service for all users and apply optimized settings migration
 const whatsappService = require('./services/whatsappService');
 const User = require('./models/User');
 
-User.find({}).then(users => {
-  users.forEach(user => {
-    whatsappService.initialize(user._id, io);
-  });
-}).catch(err => console.error('Failed to load users for whatsapp init', err));
+(async () => {
+  try {
+    const result = await User.updateMany(
+      {},
+      { 
+        $set: { 
+          'antiBanSettings.minDelay': 20, 
+          'antiBanSettings.maxDelay': 45, 
+          'antiBanSettings.batchSize': 4, 
+          'antiBanSettings.batchDelay': 180,
+          'antiBanSettings.enableRandomRef': true
+        } 
+      }
+    );
+    if (result.modifiedCount > 0) {
+      console.log(`Successfully migrated ${result.modifiedCount} user accounts to ultra-safe anti-ban settings.`);
+    }
+  } catch (err) {
+    console.error('Error running anti-ban migration:', err);
+  }
+
+  try {
+    const users = await User.find({});
+    users.forEach(user => {
+      whatsappService.initialize(user._id, io);
+    });
+  } catch (err) {
+    console.error('Failed to load users for whatsapp init', err);
+  }
+})();
 
 // Start cron service for scheduled messages
 const cronService = require('./services/cronService');

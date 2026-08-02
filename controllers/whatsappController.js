@@ -196,4 +196,19 @@ const logout = async (req, res) => {
   }
 };
 
-module.exports = { getStatus, sendBulkMessage, getLogs, getDashboardStats, scheduleBulkMessage, getConnectionLogs, logout };
+const getSentClientsForPoster = async (req, res) => {
+  const { posterId } = req.params;
+  try {
+    const logs = await MessageLog.find({
+      report: posterId,
+      user: req.user._id,
+      status: { $in: ['sent', 'scheduled'] }
+    }).select('client');
+    const sentClientIds = [...new Set(logs.map(log => log.client.toString()))];
+    res.json(sentClientIds);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+module.exports = { getStatus, sendBulkMessage, getLogs, getDashboardStats, scheduleBulkMessage, getConnectionLogs, logout, getSentClientsForPoster };

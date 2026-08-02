@@ -1,4 +1,5 @@
 const Client = require('../models/Client');
+const whatsappService = require('../services/whatsappService');
 
 // Get all clients
 const getClients = async (req, res) => {
@@ -15,20 +16,37 @@ const getClients = async (req, res) => {
 const addClient = async (req, res) => {
   const { name, leadBy, company, whatsappNumber } = req.body;
   try {
-    const clientExists = await Client.findOne({ whatsappNumber, user: req.user._id });
-    if (clientExists) {
-      return res.status(400).json({ message: 'Client with this WhatsApp number already exists' });
+    const isReady = whatsappService.getStatus(req.user._id);
+    if (!isReady) {
+      return res.status(400).json({ message: 'Please connect your WhatsApp account first in the WhatsApp Connection tab to validate numbers.' });
     }
+
+    // Clean and check WhatsApp registration
+    let cleanedNumber = whatsappNumber.replace(/\D/g, '');
+    if (cleanedNumber.length === 10) {
+      cleanedNumber = '91' + cleanedNumber;
+    }
+
+    const isRegistered = await whatsappService.isRegisteredNumber(req.user._id, cleanedNumber);
+    if (!isRegistered) {
+      return res.status(400).json({ message: 'This number is not registered on WhatsApp.' });
+    }
+
+    const clientExists = await Client.findOne({ whatsappNumber: cleanedNumber, user: req.user._id });
+    if (clientExists) {
+      return res.status(400).json({ message: 'Client with this WhatsApp number already exists.' });
+    }
+
     const client = await Client.create({ 
       name, 
       leadBy: leadBy || company || 'Official', 
-      whatsappNumber, 
+      whatsappNumber: cleanedNumber, 
       user: req.user._id 
     });
     res.status(201).json(client);
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(400).json({ message: 'Client with this WhatsApp number already exists' });
+      return res.status(400).json({ message: 'Client with this WhatsApp number already exists.' });
     }
     res.status(500).json({ message: error.message });
   }
@@ -41,10 +59,28 @@ const updateClient = async (req, res) => {
     const client = await Client.findOne(query);
     if (client) {
       if (req.body.whatsappNumber && req.body.whatsappNumber !== client.whatsappNumber) {
-        const clientExists = await Client.findOne({ whatsappNumber: req.body.whatsappNumber, user: client.user });
-        if (clientExists) {
-          return res.status(400).json({ message: 'Client with this WhatsApp number already exists' });
+        const isReady = whatsappService.getStatus(req.user._id);
+        if (!isReady) {
+          return res.status(400).json({ message: 'Please connect your WhatsApp account first in the WhatsApp Connection tab to validate numbers.' });
         }
+
+        // Clean and check WhatsApp registration
+        let cleanedNumber = req.body.whatsappNumber.replace(/\D/g, '');
+        if (cleanedNumber.length === 10) {
+          cleanedNumber = '91' + cleanedNumber;
+        }
+
+        const isRegistered = await whatsappService.isRegisteredNumber(req.user._id, cleanedNumber);
+        if (!isRegistered) {
+          return res.status(400).json({ message: 'This number is not registered on WhatsApp.' });
+        }
+
+        const clientExists = await Client.findOne({ whatsappNumber: cleanedNumber, user: client.user });
+        if (clientExists) {
+          return res.status(400).json({ message: 'Client with this WhatsApp number already exists.' });
+        }
+        
+        req.body.whatsappNumber = cleanedNumber;
       }
 
       client.name = req.body.name || client.name;
@@ -59,7 +95,7 @@ const updateClient = async (req, res) => {
     }
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(400).json({ message: 'Client with this WhatsApp number already exists' });
+      return res.status(400).json({ message: 'Client with this WhatsApp number already exists.' });
     }
     res.status(500).json({ message: error.message });
   }
@@ -89,18 +125,40 @@ const addBulkClients = async (req, res) => {
   }
 
   try {
+    const isReady = whatsappService.getStatus(req.user._id);
+    if (!isReady) {
+      return res.status(400).json({ message: 'Please connect your WhatsApp account first in the WhatsApp Connection tab to validate numbers.' });
+    }
+
     let successCount = 0;
     let failCount = 0;
 
     for (const clientData of clients) {
       try {
         const { name, leadBy, company, whatsappNumber } = clientData;
-        const exists = await Client.findOne({ whatsappNumber, user: req.user._id });
+        if (!name || !whatsappNumber) {
+          failCount++;
+          continue;
+        }
+
+        // Clean and format whatsappNumber to match database format
+        let cleanedNumber = String(whatsappNumber).replace(/\D/g, '');
+        if (cleanedNumber.length === 10) {
+          cleanedNumber = '91' + cleanedNumber;
+        }
+
+        const isRegistered = await whatsappService.isRegisteredNumber(req.user._id, cleanedNumber);
+        if (!isRegistered) {
+          failCount++;
+          continue; // Skip number if not on WhatsApp
+        }
+
+        const exists = await Client.findOne({ whatsappNumber: cleanedNumber, user: req.user._id });
         if (!exists) {
           await Client.create({ 
             name, 
             leadBy: leadBy || company || 'Official', 
-            whatsappNumber, 
+            whatsappNumber: cleanedNumber, 
             user: req.user._id 
           });
           successCount++;
@@ -131,4 +189,33 @@ const getAllClients = async (req, res) => {
   }
 };
 
-module.exports = { getClients, addClient, updateClient, deleteClient, addBulkClients, getAllClients };
+// Clean clients: check all existing clients on WhatsApp, remove those who are not registered
+const cleanClients = async (req, res) => {
+  try {
+    const isReady = whatsappService.getStatus(req.user._id);
+    if (!isReady) {
+      return res.status(400).json({ message: 'Please connect your WhatsApp account first in the WhatsApp Connection tab to verify contacts.' });
+    }
+
+    const clients = await Client.find({ user: req.user._id });
+    let removedCount = 0;
+
+    for (const client of clients) {
+      try {
+        const isRegistered = await whatsappService.isRegisteredNumber(req.user._id, client.whatsappNumber);
+        if (!isRegistered) {
+          await Client.deleteOne({ _id: client._id });
+          removedCount++;
+        }
+      } catch (err) {
+        console.error(`Error checking client ${client.name} during cleanup:`, err);
+      }
+    }
+
+    res.json({ message: 'Cleanup complete', removedCount });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+module.exports = { getClients, addClient, updateClient, deleteClient, addBulkClients, getAllClients, cleanClients };

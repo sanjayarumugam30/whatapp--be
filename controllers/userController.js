@@ -63,13 +63,15 @@ const getSettings = async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
     if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json(user.antiBanSettings || {
+    res.json({
       minDelay: 15,
       maxDelay: 30,
       enableSimulateTyping: true,
       enableSpintax: true,
       batchSize: 5,
-      batchDelay: 120
+      batchDelay: 120,
+      saveProofToSelf: false,
+      ...(user.antiBanSettings ? user.antiBanSettings.toObject() : {})
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -80,15 +82,18 @@ const updateSettings = async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
     if (user) {
+      console.log('[Settings DEBUG] Received update request. Body:', req.body);
       user.antiBanSettings = {
         minDelay: req.body.minDelay ?? 15,
         maxDelay: req.body.maxDelay ?? 30,
         enableSimulateTyping: req.body.enableSimulateTyping ?? true,
         enableSpintax: req.body.enableSpintax ?? true,
         batchSize: req.body.batchSize ?? 5,
-        batchDelay: req.body.batchDelay ?? 120
+        batchDelay: req.body.batchDelay ?? 120,
+        saveProofToSelf: req.body.saveProofToSelf ?? false
       };
       await user.save();
+      console.log('[Settings DEBUG] Saved antiBanSettings to database:', user.antiBanSettings);
       res.json({ message: 'Settings updated successfully', settings: user.antiBanSettings });
     } else {
       res.status(404).json({ message: 'User not found' });

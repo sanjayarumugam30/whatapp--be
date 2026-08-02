@@ -35,12 +35,14 @@ const userSchema = mongoose.Schema({
     default: 'active'
   },
   antiBanSettings: {
-    minDelay: { type: Number, default: 15 },
-    maxDelay: { type: Number, default: 30 },
+    minDelay: { type: Number, default: 20 },
+    maxDelay: { type: Number, default: 45 },
     enableSimulateTyping: { type: Boolean, default: true },
     enableSpintax: { type: Boolean, default: true },
-    batchSize: { type: Number, default: 5 },
-    batchDelay: { type: Number, default: 120 }
+    batchSize: { type: Number, default: 4 },
+    batchDelay: { type: Number, default: 180 },
+    saveProofToSelf: { type: Boolean, default: false },
+    enableRandomRef: { type: Boolean, default: true }
   }
 }, {
   timestamps: true

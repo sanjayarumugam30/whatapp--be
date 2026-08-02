@@ -22,7 +22,8 @@ const initialize = (userId, io) => {
     },
     webVersionCache: {
       type: 'remote',
-      remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/2.2412.54.html'
+      remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/{version}.html',
+      strict: false
     }
   });
 
@@ -106,27 +107,36 @@ const sendMessage = async (userId, number, text, buttonsArr = []) => {
   }
   const formattedNumber = cleanedNumber + '@c.us';
 
-  // Retrieve user settings for simulating typing
+  // Retrieve user settings for simulating typing and sending proof
   let simulateTyping = true;
+  let saveProofToSelf = false;
+  let enableRandomRef = true;
   try {
     const user = await User.findById(userId);
     if (user && user.antiBanSettings) {
       simulateTyping = user.antiBanSettings.enableSimulateTyping;
+      saveProofToSelf = user.antiBanSettings.saveProofToSelf || false;
+      enableRandomRef = user.antiBanSettings.enableRandomRef !== false;
     }
   } catch (err) {
-    console.error('Error fetching user settings for typing simulation', err);
+    console.error('Error fetching user settings', err);
   }
 
-  if (simulateTyping) {
+  // Load chat to guarantee synchronization with phone history
+  let chat = null;
+  try {
+    chat = await client.getChatById(formattedNumber);
+  } catch (err) {
+    console.warn(`Could not fetch chat for ${formattedNumber}:`, err.message);
+  }
+
+  if (simulateTyping && chat) {
     try {
-      const chat = await client.getChatById(formattedNumber);
-      if (chat) {
-        await chat.sendStateTyping();
-        // Simulate typing for a random short interval (2 to 4 seconds)
-        const typingTime = Math.floor(Math.random() * 2000) + 2000;
-        await new Promise(resolve => setTimeout(resolve, typingTime));
-        await chat.clearState();
-      }
+      await chat.sendStateTyping();
+      // Simulate typing for a random safe interval (1.5s to 3.5s) to look completely human
+      const typingTime = Math.floor(Math.random() * 2000) + 1500;
+      await new Promise(resolve => setTimeout(resolve, typingTime));
+      await chat.clearState();
     } catch (err) {
       console.log('Could not simulate typing state:', err.message);
     }
@@ -143,7 +153,36 @@ const sendMessage = async (userId, number, text, buttonsArr = []) => {
     });
   }
 
-  return await client.sendMessage(formattedNumber, formattedText);
+  // Append a unique random reference signature to make each text message unique and avoid WhatsApp template detection
+  if (enableRandomRef) {
+    const randomRef = Math.random().toString(36).substring(2, 7).toUpperCase();
+    formattedText += `\n\n_Ref: #${randomRef}_`;
+  }
+
+  // Send message through chat session to ensure it appears in user's sent chat history on phone
+  const sentMsg = chat 
+    ? await chat.sendMessage(formattedText) 
+    : await client.sendMessage(formattedNumber, formattedText);
+
+  if (saveProofToSelf) {
+    try {
+      const selfJid = client.info?.wid?._serialized;
+      console.log(`[Proof Sync DEBUG] sendMessage - saveProofToSelf is true. Self JID is: ${selfJid}`);
+      if (selfJid) {
+        const proofText = `*📋 Sent Message Proof*\n*To:* ${number}\n*Status:* Sent Successfully\n\n${formattedText}`;
+        await client.sendMessage(selfJid, proofText);
+        console.log(`[Proof Sync DEBUG] sendMessage - Proof message successfully sent to self (${selfJid}).`);
+      } else {
+        console.warn(`[Proof Sync DEBUG] sendMessage - selfJid could not be found in client.info:`, client.info);
+      }
+    } catch (err) {
+      console.error('[Proof Sync DEBUG] sendMessage - Failed to send proof message to self:', err);
+    }
+  } else {
+    console.log(`[Proof Sync DEBUG] sendMessage - saveProofToSelf is false. Skipping proof to self.`);
+  }
+
+  return sentMsg;
 };
 
 const sendMedia = async (userId, number, filePath, text = '', buttonsArr = []) => {
@@ -158,27 +197,36 @@ const sendMedia = async (userId, number, filePath, text = '', buttonsArr = []) =
   const formattedNumber = cleanedNumber + '@c.us';
   const media = MessageMedia.fromFilePath(filePath);
 
-  // Retrieve user settings for simulating typing
+  // Retrieve user settings for simulating typing and sending proof
   let simulateTyping = true;
+  let saveProofToSelf = false;
+  let enableRandomRef = true;
   try {
     const user = await User.findById(userId);
     if (user && user.antiBanSettings) {
       simulateTyping = user.antiBanSettings.enableSimulateTyping;
+      saveProofToSelf = user.antiBanSettings.saveProofToSelf || false;
+      enableRandomRef = user.antiBanSettings.enableRandomRef !== false;
     }
   } catch (err) {
-    console.error('Error fetching user settings for typing simulation', err);
+    console.error('Error fetching user settings', err);
   }
 
-  if (simulateTyping) {
+  // Load chat to guarantee synchronization with phone history
+  let chat = null;
+  try {
+    chat = await client.getChatById(formattedNumber);
+  } catch (err) {
+    console.warn(`Could not fetch chat for ${formattedNumber}:`, err.message);
+  }
+
+  if (simulateTyping && chat) {
     try {
-      const chat = await client.getChatById(formattedNumber);
-      if (chat) {
-        await chat.sendStateTyping();
-        // Simulate typing for a random short interval (2 to 4 seconds)
-        const typingTime = Math.floor(Math.random() * 2000) + 2000;
-        await new Promise(resolve => setTimeout(resolve, typingTime));
-        await chat.clearState();
-      }
+      await chat.sendStateTyping();
+      // Simulate typing for a random safe interval (1.5s to 3.5s) to look completely human
+      const typingTime = Math.floor(Math.random() * 2000) + 1500;
+      await new Promise(resolve => setTimeout(resolve, typingTime));
+      await chat.clearState();
     } catch (err) {
       console.log('Could not simulate typing state:', err.message);
     }
@@ -195,7 +243,57 @@ const sendMedia = async (userId, number, filePath, text = '', buttonsArr = []) =
     });
   }
 
-  return await client.sendMessage(formattedNumber, media, { caption: formattedText });
+  // Append a unique random reference signature to make each media message unique and avoid WhatsApp template detection
+  if (enableRandomRef) {
+    const randomRef = Math.random().toString(36).substring(2, 7).toUpperCase();
+    formattedText += `\n\n_Ref: #${randomRef}_`;
+  }
+
+  // Send message through chat session to ensure it appears in user's sent chat history on phone
+  const sentMsg = chat 
+    ? await chat.sendMessage(media, { caption: formattedText }) 
+    : await client.sendMessage(formattedNumber, media, { caption: formattedText });
+
+  if (saveProofToSelf) {
+    try {
+      const selfJid = client.info?.wid?._serialized;
+      console.log(`[Proof Sync DEBUG] sendMedia - saveProofToSelf is true. Self JID is: ${selfJid}`);
+      if (selfJid) {
+        const path = require('path');
+        const fileName = path.basename(filePath);
+        const proofText = `*📋 Sent Media Message Proof*\n*To:* ${number}\n*Media:* ${fileName}\n*Status:* Sent Successfully\n\n${formattedText}`;
+        await client.sendMessage(selfJid, proofText);
+        console.log(`[Proof Sync DEBUG] sendMedia - Proof message successfully sent to self (${selfJid}).`);
+      } else {
+        console.warn(`[Proof Sync DEBUG] sendMedia - selfJid could not be found in client.info:`, client.info);
+      }
+    } catch (err) {
+      console.error('[Proof Sync DEBUG] sendMedia - Failed to send proof message to self:', err);
+    }
+  } else {
+    console.log(`[Proof Sync DEBUG] sendMedia - saveProofToSelf is false. Skipping proof to self.`);
+  }
+
+  return sentMsg;
+};
+
+const isRegisteredNumber = async (userId, number) => {
+  const isReady = getStatus(userId);
+  if (!isReady) throw new Error('WhatsApp client not ready for this user');
+  const client = clients.get(userId.toString());
+  
+  let cleanedNumber = number.replace(/\D/g, '');
+  if (cleanedNumber.length === 10) {
+    cleanedNumber = '91' + cleanedNumber;
+  }
+  const formattedNumber = cleanedNumber + '@c.us';
+  
+  try {
+    return await client.isRegisteredUser(formattedNumber);
+  } catch (err) {
+    console.error(`Error checking WhatsApp registration for ${number}:`, err);
+    return false;
+  }
 };
 
 const destroy = async (userId) => {
@@ -218,6 +316,7 @@ module.exports = {
   getQrCode,
   sendMessage,
   sendMedia,
+  isRegisteredNumber,
   destroy,
   clients
 };
